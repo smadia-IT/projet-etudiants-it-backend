@@ -116,8 +116,9 @@ async function envoyerPush(userId, titre, message, url = "/") {
                 }
             };
 
-            try {
+                    try {
                 await webpush.sendNotification(pushSubscription, payload);
+                console.log(`Push envoyé à user ${userId}`);
             } catch (erreur) {
                 // Si l'abonnement est expiré (410 Gone), on le supprime
                 if (erreur.statusCode === 410 || erreur.statusCode === 404) {
