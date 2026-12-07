@@ -63,7 +63,8 @@ async function creerBackup(nomFichier) {
     if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir);
 
     const tables = ["utilisateurs", "messages", "amities", "posts", "commentaires",
-        "mots", "notifications", "conversations_cachees", "reactions"];
+        "mots", "notifications", "conversations_cachees", "reactions",
+        "push_subscriptions", "coffres_quotidiens", "signalements"];
     const backup = { date: new Date().toISOString(), tables: {} };
 
     const client = nouvelleConnexion();
@@ -435,7 +436,8 @@ async function menuDatabase() {
 
     } else if (choix === "4") {
         const tables = ["utilisateurs", "messages", "amities", "posts", "commentaires",
-            "mots", "notifications", "conversations_cachees", "reactions"];
+            "mots", "notifications", "conversations_cachees", "reactions",
+            "push_subscriptions", "coffres_quotidiens", "signalements"];
         console.log("\n📊 Comptage en cours...\n");
         for (const t of tables) {
             // Le nom vient de la liste ci-dessus, jamais de l'utilisateur
