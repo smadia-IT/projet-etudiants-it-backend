@@ -8,7 +8,15 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { pool } = require("../db/database");
 
-const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
+const JWT_SECRET = process.env.JWT_SECRET;
+// Pas de valeur de secours écrite dans le code : sans secret, le serveur refuse de démarrer
+if (!JWT_SECRET) {
+    console.error("❌ JWT_SECRET est absent : ajoute-le dans Render → Environment.");
+    process.exit(1);
+}
+if (JWT_SECRET.length < 32) {
+    console.warn("⚠️ JWT_SECRET fait moins de 32 caractères : génères-en un plus long.");
+}
 const JWT_EXPIRATION = "7d";
 
 // ============================================
@@ -393,6 +401,7 @@ router.post("/signaler", authMiddleware, async (req, res) => {
     } catch (erreur) {
         res.status(500).json({ success: false, error: erreur.message });
     }
+    
 });
 
 module.exports = {

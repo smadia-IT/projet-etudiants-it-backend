@@ -95,17 +95,6 @@ app.use("/api/push", routesPush);
 app.use("/api/coffres", routesCoffres);
 app.use("/api/chatbot", routesChatbot);
 
-// ⚠️ ROUTE TEMPORAIRE DE DEBUG - À SUPPRIMER APRÈS
-app.get("/api/debug", (req, res) => {
-    res.json({
-        hasGeminiKey: !!process.env.GEMINI_API_KEY,
-        hasDatabaseUrl: !!process.env.DATABASE_URL,
-        hasJwtSecret: !!process.env.JWT_SECRET,
-        nodeEnv: process.env.NODE_ENV,
-        port: process.env.PORT
-    });
-});
-
 // ============================================
 // DÉMARRAGE
 // ============================================

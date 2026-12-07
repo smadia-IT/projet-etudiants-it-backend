@@ -20,20 +20,7 @@ const uploadAudio = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 }
 });
-// ============================================
-// CRÉATION AUTOMATIQUE DE LA TABLE REACTIONS (une seule fois)
-// ============================================
-pool.query(`
-    CREATE TABLE IF NOT EXISTS reactions (
-        id SERIAL PRIMARY KEY,
-        message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-        user_id INTEGER NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
-        emoji VARCHAR(10) NOT NULL,
-        date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE (message_id, user_id)
-    )
-`).then(() => console.log("✅ Table reactions prête"))
-  .catch(err => console.error("❌ Erreur table reactions:", err.message));
+
 // ============================================
 // DELETE /api/messages/conversations/:userId — Masquer une conversation
 // ============================================
@@ -140,30 +127,45 @@ router.get("/non-lus/count", authMiddleware, async (req, res) => {
 
 // ============================================
 // GET /api/messages/:userId/nouveaux — Messages après un certain ID
-// ⚠️ DOIT ÊTRE PLACÉE AVANT /:userId
+// + "lus" : mes messages que l'autre personne a déjà lus (pour afficher ✓✓).
+// Une seule requête pour les deux : le navigateur n'interroge le serveur
+// qu'une fois par cycle (important sur l'hébergement gratuit).
 // ============================================
 router.get("/:userId/nouveaux", authMiddleware, async (req, res) => {
     try {
         const monId = req.user.id;
-        const autreId = parseInt(req.params.userId);
-        const after = parseInt(req.query.after) || 0;
+        const autreId = parseInt(req.params.userId, 10);
+        const after = parseInt(req.query.after, 10) || 0;
 
-        const result = await pool.query(`
-            SELECT 
-                m.*,
-                u.username as expediteur_username
-            FROM messages m
-            JOIN utilisateurs u ON u.id = m.expediteur_id
-            WHERE ((m.expediteur_id = $1 AND m.destinataire_id = $2)
-                OR (m.expediteur_id = $2 AND m.destinataire_id = $1))
-              AND m.id > $3
-            ORDER BY m.date ASC
-        `, [monId, autreId, after]);
+        if (!Number.isInteger(autreId)) {
+            return res.status(400).json({ success: false, error: "Utilisateur invalide" });
+        }
 
-        res.json({ 
-            success: true, 
-            count: result.rowCount, 
-            data: result.rows 
+        const [nouveaux, lus] = await Promise.all([
+            pool.query(`
+                SELECT
+                    m.*,
+                    u.username as expediteur_username
+                FROM messages m
+                JOIN utilisateurs u ON u.id = m.expediteur_id
+                WHERE ((m.expediteur_id = $1 AND m.destinataire_id = $2)
+                    OR (m.expediteur_id = $2 AND m.destinataire_id = $1))
+                  AND m.id > $3
+                ORDER BY m.date ASC
+            `, [monId, autreId, after]),
+            pool.query(`
+                SELECT id FROM messages
+                WHERE expediteur_id = $1 AND destinataire_id = $2 AND lu = 1
+                ORDER BY id DESC
+                LIMIT 100
+            `, [monId, autreId])
+        ]);
+
+        res.json({
+            success: true,
+            count: nouveaux.rowCount,
+            data: nouveaux.rows,
+            lus: lus.rows.map(r => r.id)
         });
     } catch (erreur) {
         res.status(500).json({ success: false, error: erreur.message });

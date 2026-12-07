@@ -242,6 +242,34 @@ await pool.query(`
             CREATE INDEX IF NOT EXISTS idx_coffres_user 
             ON coffres_quotidiens (user_id, date_ouverture DESC)
         `);
+
+        // Table des réactions aux messages
+        // (créée ici, APRÈS messages et utilisateurs : sinon "relation does not exist")
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS reactions (
+                id SERIAL PRIMARY KEY,
+                message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                emoji VARCHAR(10) NOT NULL,
+                date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (message_id, user_id)
+            )
+        `);
+
+        // Table des signalements de contenu (messages, sujets, commentaires, profils)
+        // (créée ici, APRÈS utilisateurs, pour la même raison)
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS signalements (
+                id SERIAL PRIMARY KEY,
+                signale_par INTEGER NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                type VARCHAR(20) NOT NULL,
+                cible_id INTEGER NOT NULL,
+                motif VARCHAR(255),
+                date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                traite BOOLEAN DEFAULT FALSE
+            )
+        `);
+
         console.log("✅ Tables initialisées (PostgreSQL)");
     } catch (erreur) {
         console.error("❌ Erreur initialisation tables:", erreur.message);
