@@ -383,25 +383,91 @@ router.delete("/compte", authMiddleware, async (req, res) => {
 // POST /api/auth/signaler — Signaler un contenu
 // ============================================
 const TYPES_SIGNALABLES = ["message", "sujet", "commentaire", "profil"];
+const MAX_SIGNALEMENTS_PAR_HEURE = 20;
+
+// Retrouve l'auteur du contenu signalé et une copie de son texte.
+// Le serveur ne fait pas confiance au navigateur : il relit tout dans la base.
+async function trouverContenuSignale(type, id, monId) {
+    let resultat;
+
+    if (type === "message") {
+        // On ne peut signaler qu'un message de ses propres conversations
+        resultat = await pool.query(`
+            SELECT expediteur_id AS auteur_id,
+                   LEFT(CASE WHEN audio_url IS NOT NULL THEN '[Message vocal] ' || audio_url
+                             ELSE COALESCE(contenu, '') END, 300) AS apercu
+            FROM messages
+            WHERE id = $1 AND (expediteur_id = $2 OR destinataire_id = $2)
+        `, [id, monId]);
+    } else if (type === "sujet") {
+        resultat = await pool.query(`
+            SELECT user_id AS auteur_id, LEFT(titre || ' — ' || contenu, 300) AS apercu
+            FROM posts WHERE id = $1
+        `, [id]);
+    } else if (type === "commentaire") {
+        resultat = await pool.query(`
+            SELECT user_id AS auteur_id, LEFT(contenu, 300) AS apercu
+            FROM commentaires WHERE id = $1
+        `, [id]);
+    } else {
+        resultat = await pool.query(`
+            SELECT id AS auteur_id, username AS apercu
+            FROM utilisateurs WHERE id = $1
+        `, [id]);
+    }
+
+    return resultat.rows[0] || null;
+}
 
 router.post("/signaler", authMiddleware, async (req, res) => {
     try {
         const { type, cible_id, motif } = req.body;
+        const id = parseInt(cible_id, 10);
 
-        if (!TYPES_SIGNALABLES.includes(type) || !Number.isInteger(parseInt(cible_id, 10))) {
+        if (!TYPES_SIGNALABLES.includes(type) || !Number.isInteger(id) || id <= 0) {
             return res.status(400).json({ success: false, error: "Signalement invalide" });
         }
 
+        const monId = Number(req.user.id);
+        const contenu = await trouverContenuSignale(type, id, monId);
+
+        if (!contenu) {
+            return res.status(404).json({ success: false, error: "Contenu introuvable" });
+        }
+        if (Number(contenu.auteur_id) === monId) {
+            return res.status(400).json({ success: false, error: "Tu ne peux pas signaler ton propre contenu" });
+        }
+
+        // Déjà signalé par cette personne : pas de doublon
+        const dejaFait = await pool.query(
+            "SELECT 1 FROM signalements WHERE signale_par = $1 AND type = $2 AND cible_id = $3",
+            [monId, type, id]
+        );
+        if (dejaFait.rowCount > 0) {
+            return res.json({ success: true, deja: true, message: "Tu as déjà signalé ce contenu. Merci !" });
+        }
+
+        // Limite anti-abus
+        const recents = await pool.query(
+            "SELECT COUNT(*) AS nb FROM signalements WHERE signale_par = $1 AND date > NOW() - INTERVAL '1 hour'",
+            [monId]
+        );
+        if (parseInt(recents.rows[0].nb, 10) >= MAX_SIGNALEMENTS_PAR_HEURE) {
+            return res.status(429).json({ success: false, error: "Trop de signalements en peu de temps. Réessaie plus tard." });
+        }
+
+        const motifPropre = typeof motif === "string" ? motif.trim().slice(0, 255) : "";
+
         await pool.query(`
-            INSERT INTO signalements (signale_par, type, cible_id, motif)
-            VALUES ($1, $2, $3, $4)
-        `, [req.user.id, type, parseInt(cible_id, 10), (motif || "").slice(0, 255)]);
+            INSERT INTO signalements (signale_par, type, cible_id, motif, auteur_id, apercu)
+            VALUES ($1, $2, $3, $4, $5, $6)
+        `, [monId, type, id, motifPropre, contenu.auteur_id, contenu.apercu]);
 
         res.status(201).json({ success: true, message: "Merci, le contenu a été signalé." });
     } catch (erreur) {
-        res.status(500).json({ success: false, error: erreur.message });
+        console.error("Erreur signalement:", erreur.message);
+        res.status(500).json({ success: false, error: "Erreur serveur" });
     }
-    
 });
 
 module.exports = {

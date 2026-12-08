@@ -542,6 +542,109 @@ async function menuCron() {
 }
 
 // ============================================
+// MENU 6 : SIGNALEMENTS
+// ============================================
+async function menuSignalements() {
+    console.log("\n🚩 === SIGNALEMENTS ===\n");
+    console.log("1. Voir les signalements à traiter");
+    console.log("2. Lire un signalement en détail");
+    console.log("3. Marquer comme traité (ce signalement et ceux du même contenu)");
+    console.log("4. Voir les utilisateurs les plus signalés");
+    console.log("0. Retour\n");
+
+    const choix = await demander("Ton choix : ");
+
+    if (choix === "1") {
+        await executerSQL(`
+            SELECT
+                s.id,
+                s.type,
+                s.cible_id,
+                ua.username AS auteur,
+                ur.username AS signale_par,
+                s.motif,
+                LEFT(COALESCE(s.apercu, ''), 50) AS apercu,
+                s.date,
+                (SELECT COUNT(*) FROM signalements x WHERE x.type = s.type AND x.cible_id = s.cible_id) AS nb_sur_ce_contenu
+            FROM signalements s
+            JOIN utilisateurs ur ON ur.id = s.signale_par
+            LEFT JOIN utilisateurs ua ON ua.id = s.auteur_id
+            WHERE s.traite = FALSE
+            ORDER BY s.date DESC
+            LIMIT 50
+        `);
+
+    } else if (choix === "2") {
+        const id = parseInt(await demander("Numéro du signalement : "), 10);
+        if (!Number.isInteger(id)) {
+            console.log("❌ Numéro invalide");
+        } else {
+            const r = await executerSQL(`
+                SELECT s.*, ua.username AS auteur, ur.username AS signale_par_nom
+                FROM signalements s
+                JOIN utilisateurs ur ON ur.id = s.signale_par
+                LEFT JOIN utilisateurs ua ON ua.id = s.auteur_id
+                WHERE s.id = $1
+            `, [id], true);
+
+            if (!r || r.rowCount === 0) {
+                console.log("❌ Signalement introuvable");
+            } else {
+                const s = r.rows[0];
+                console.log("\n──────────────────────────────");
+                console.log(`Signalement n°${s.id}  (${s.traite ? "traité" : "à traiter"})`);
+                console.log(`Type     : ${s.type} n°${s.cible_id}`);
+                console.log(`Auteur   : ${s.auteur || "inconnu"} (id ${s.auteur_id ?? "?"})`);
+                console.log(`Signalé par : ${s.signale_par_nom}`);
+                console.log(`Motif    : ${s.motif || "—"}`);
+                console.log(`Date     : ${formatDate(s.date)}`);
+                console.log("Contenu au moment du signalement :");
+                console.log(`   « ${s.apercu || "(non conservé)"} »`);
+                console.log("──────────────────────────────");
+                console.log("\nTous les signalements sur ce contenu :");
+                await executerSQL(`
+                    SELECT s2.id, u.username AS signale_par, s2.motif, s2.date, s2.traite
+                    FROM signalements s2
+                    JOIN utilisateurs u ON u.id = s2.signale_par
+                    WHERE s2.type = $1 AND s2.cible_id = $2
+                    ORDER BY s2.date
+                `, [s.type, s.cible_id]);
+            }
+        }
+
+    } else if (choix === "3") {
+        const id = parseInt(await demander("Numéro du signalement : "), 10);
+        if (!Number.isInteger(id)) {
+            console.log("❌ Numéro invalide");
+        } else {
+            await executerSQL(`
+                UPDATE signalements SET traite = TRUE
+                WHERE type = (SELECT type FROM signalements WHERE id = $1)
+                  AND cible_id = (SELECT cible_id FROM signalements WHERE id = $1)
+            `, [id]);
+        }
+
+    } else if (choix === "4") {
+        await executerSQL(`
+            SELECT u.id, u.username,
+                   COUNT(*) AS nb_signalements,
+                   COUNT(DISTINCT s.signale_par) AS nb_personnes
+            FROM signalements s
+            JOIN utilisateurs u ON u.id = s.auteur_id
+            GROUP BY u.id, u.username
+            ORDER BY nb_signalements DESC
+            LIMIT 20
+        `);
+
+    } else if (choix === "0") {
+        return;
+    }
+
+    await pause();
+    await menuSignalements();
+}
+
+// ============================================
 // MENU PRINCIPAL
 // ============================================
 async function main() {
@@ -553,6 +656,7 @@ async function main() {
     console.log("3. 💬 Messages");
     console.log("4. 🗄️  Base de données");
     console.log("5. ⏰ Cron & Rappels");
+    console.log("6. 🚩 Signalements");
     console.log("0. 🚪 Quitter\n");
 
     const choix = await demander("Ton choix : ");
@@ -563,6 +667,7 @@ async function main() {
         case "3": await menuMessages(); break;
         case "4": await menuDatabase(); break;
         case "5": await menuCron(); break;
+        case "6": await menuSignalements(); break;
         case "0":
             console.log("\n👋 Bye !\n");
             rl.close();

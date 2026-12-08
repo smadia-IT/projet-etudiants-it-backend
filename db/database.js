@@ -270,6 +270,11 @@ await pool.query(`
             )
         `);
 
+        // Colonnes ajoutées après coup : auteur du contenu signalé et copie de son texte
+        // (la copie reste lisible même si l'auteur supprime ensuite son message)
+        await pool.query(`ALTER TABLE signalements ADD COLUMN IF NOT EXISTS auteur_id INTEGER`);
+        await pool.query(`ALTER TABLE signalements ADD COLUMN IF NOT EXISTS apercu TEXT`);
+
         console.log("✅ Tables initialisées (PostgreSQL)");
     } catch (erreur) {
         console.error("❌ Erreur initialisation tables:", erreur.message);
